@@ -1,0 +1,14 @@
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: runner-model
+  namespace: kagent
+spec:
+  provider: OpenAI
+  model: gpt-6.1-terra
+  stream: false
+  apiKeySecret: runner-model-token
+  apiKeySecretKey: token
+  openAI:
+    baseUrl: http://RUNNER_BRIDGE_IP:8080/v1
+    apiFormat: responses

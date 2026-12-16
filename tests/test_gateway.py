@@ -33,6 +33,13 @@ class GatewayTests(unittest.TestCase):
         from gateway import check_response
         with self.assertRaises(Reject):
             check_response({"output":[{"type":"function_call","name":"read_file"}]}, {"get_findings"})
+    def test_upstream_tool_arguments(self):
+        from gateway import check_response
+        for arguments in ('{"offset":-1}', '{"offset":true}', '{"offset":1001}', '{"other":1}', '[]'):
+            with self.assertRaises(Reject):
+                check_response({"output":[{"type":"function_call","name":"get_findings","arguments":arguments}]}, {"get_findings"})
+        good = {"output":[{"type":"function_call","name":"get_findings","arguments":'{"offset":0}'}]}
+        self.assertEqual(check_response(good, {"get_findings"}), good)
     def test_concurrent_budget(self):
         budget = Budget(4)
         def reserve(_):
