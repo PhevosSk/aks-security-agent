@@ -1,0 +1,38 @@
+{
+  "scope": {
+    "namespace": "security-lab",
+    "cluster": "synthetic"
+  },
+  "workloads": [
+    {
+      "pod": "insecure",
+      "container": "app",
+      "privileged": true,
+      "allowPrivilegeEscalation": true,
+      "runAsNonRoot": false,
+      "hostNetwork": false,
+      "requests": false,
+      "limits": false
+    },
+    {
+      "pod": "secure",
+      "container": "app",
+      "privileged": false,
+      "allowPrivilegeEscalation": false,
+      "runAsNonRoot": true,
+      "hostNetwork": false,
+      "requests": true,
+      "limits": true
+    },
+    {
+      "pod": "unknown",
+      "container": "app"
+    }
+  ],
+  "azure": {
+    "privateCluster": false,
+    "localAccountsDisabled": false,
+    "oidcEnabled": true,
+    "workloadIdentityEnabled": true
+  }
+}

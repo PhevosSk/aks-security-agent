@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: aks-evidence
+  namespace: kagent
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: aks-evidence}
+  template:
+    metadata:
+      labels: {app: aks-evidence}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: evidence
+        image: aks-evidence:dev
+        imagePullPolicy: Never
+        ports: [{containerPort: 8000}]
+        readinessProbe:
+          tcpSocket: {port: 8000}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        resources:
+          requests: {cpu: 100m, memory: 128Mi}
+          limits: {cpu: 500m, memory: 256Mi}
+        volumeMounts:
+        - {name: evidence, mountPath: /evidence, readOnly: true}
+      volumes:
+      - name: evidence
+        configMap: {name: aks-evidence}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: aks-evidence
+  namespace: kagent
+spec:
+  selector: {app: aks-evidence}
+  ports: [{port: 8000, targetPort: 8000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: aks-evidence-deny-egress
+  namespace: kagent
+spec:
+  podSelector:
+    matchLabels: {app: aks-evidence}
+  policyTypes: [Egress]
+  egress: []

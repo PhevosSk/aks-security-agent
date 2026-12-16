@@ -1,0 +1,58 @@
+name: Trusted kagent and Substrate smoke test
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: trusted-agent-smoke
+  cancel-in-progress: false
+jobs:
+  smoke:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install versioned tools
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 -o /tmp/kind https://kind.sigs.k8s.io/dl/v0.32.0/kind-linux-amd64
+          sudo install -m 0755 /tmp/kind /usr/local/bin/kind
+          curl -fsSL --retry 2 -o /tmp/kagent https://github.com/kagent-dev/kagent/releases/download/v1.0.2/kagent-linux-amd64
+          sudo install -m 0755 /tmp/kagent /usr/local/bin/kagent
+          kind version
+          kagent version
+          helm version
+      - name: Create runtime cluster
+        run: |
+          kind create cluster --name agent-lab --image kindest/node:v1.37.0 --wait 120s
+          kubectl api-resources --api-group=certificates.k8s.io
+      - name: Install kagent and Agent Substrate
+        env:
+          OPENAI_API_KEY: ${{ secrets.aks_security_agent }}
+        run: |
+          set -euo pipefail
+          test -n "$OPENAI_API_KEY" || { echo "Missing OpenAI secret"; exit 1; }
+          kagent --config kagent-config.yaml install >/tmp/kagent-install.log 2>&1 || { echo "kagent install failed; installation log withheld because credentials may be present"; exit 1; }
+      - name: Deploy synthetic evidence and agents
+        run: |
+          set -euo pipefail
+          bash scripts/deploy-evidence.sh agent-lab
+          kubectl apply --dry-run=server -f k8s/agents.yaml
+          kubectl apply -f k8s/agents.yaml
+          kubectl -n kagent get agents,agenttemplates,harnesses
+      - name: Independent reviewer and verifier smoke tests
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          for agent in aks-audit aks-verifier; do
+            session=$(kagent agent session create --agent "$agent" -o json | jq -er '.session.id')
+            timeout 180s kagent agent invoke --session "$session" --task 'Review the synthetic snapshot with MCP. Return all finding IDs and report coverage gaps. Do not execute remediation.' >"results/$agent.txt"
+            test -s "results/$agent.txt"
+            grep -q 'K01:insecure/app' "results/$agent.txt"
+            grep -q 'A02:AKS' "results/$agent.txt"
+          done
+          echo "Two independent session smoke assertions passed. This is not a full accuracy or isolation benchmark."
+      - name: Delete cluster
+        if: always()
+        run: kind delete cluster --name agent-lab
