@@ -60,6 +60,8 @@ jobs:
           echo "Two independent session IDs created; no model invocation performed."
       - name: Exercise offline gateway and MCP tool loop
         run: bash scripts/offline-loop.sh
+      - name: Exercise live Kubernetes snapshot through offline agents
+        run: bash scripts/live-offline-loop.sh
       - name: Collect offline evidence
         if: always()
         run: |
