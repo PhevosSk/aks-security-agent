@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: offline-model
+  namespace: kagent
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: offline-model}
+  template:
+    metadata:
+      labels: {app: offline-model}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: model
+        image: offline-model:dev
+        imagePullPolicy: Never
+        ports: [{containerPort: 8080}]
+        readinessProbe:
+          tcpSocket: {port: 8080}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        resources:
+          requests: {cpu: 100m, memory: 64Mi}
+          limits: {cpu: 500m, memory: 128Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: offline-model
+  namespace: kagent
+spec:
+  selector: {app: offline-model}
+  ports: [{port: 8080, targetPort: 8080}]
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: offline-model-token
+  namespace: kagent
+type: Opaque
+stringData:
+  token: offline-only-token
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: offline-model
+  namespace: kagent
+spec:
+  provider: OpenAI
+  model: gpt-6.1-terra
+  stream: false
+  apiKeySecret: offline-model-token
+  apiKeySecretKey: token
+  openAI:
+    baseUrl: http://offline-model.kagent.svc.cluster.local:8080/v1
+    apiFormat: responses
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: offline-model-deny-egress
+  namespace: kagent
+spec:
+  podSelector:
+    matchLabels: {app: offline-model}
+  policyTypes: [Egress]
+  egress: []

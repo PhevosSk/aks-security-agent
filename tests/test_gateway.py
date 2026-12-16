@@ -24,6 +24,15 @@ class GatewayTests(unittest.TestCase):
                       {"max_output_tokens":True}, {"input":"x"*(MAX_BODY+1)}]:
             with self.subTest(extra=list(extra)), self.assertRaises(Reject):
                 validate(dict(self.base(), **extra))
+    def test_native_tool_filter(self):
+        result = validate(dict(self.base(), tools=[{"type":"function","name":n} for n in ("get_findings","read_file","write_file","edit_file","bash")]))
+        self.assertEqual([x["name"] for x in result["tools"]], ["get_findings"])
+        with self.assertRaises(Reject):
+            validate(dict(self.base(), tools=[{"type":"function","name":"read_file"}], tool_choice="required"))
+    def test_provider_tool_rejected(self):
+        from gateway import check_response
+        with self.assertRaises(Reject):
+            check_response({"output":[{"type":"function_call","name":"read_file"}]}, {"get_findings"})
     def test_concurrent_budget(self):
         budget = Budget(4)
         def reserve(_):
