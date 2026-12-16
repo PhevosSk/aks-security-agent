@@ -3,6 +3,12 @@ on:
   pull_request:
     paths:
       - 'collector.py'
+      - 'snapshot.py'
+      - 'tests/test_snapshot.py'
+      - 'tests/mcp_live.py'
+      - 'server.py'
+      - 'Dockerfile'
+      - 'k8s/server.yaml'
       - 'audit.py'
       - 'tests/test_collector.py'
       - 'Dockerfile.collector'
@@ -57,6 +63,27 @@ jobs:
           assert "synthetic annotation" not in raw
           print("Actual API evidence and fixture findings verified")
           PY
+      - name: Validate and publish sanitized live snapshot
+        run: |
+          set -euo pipefail
+          python3 snapshot.py live-evidence.json evidence.json --namespace security-lab --cluster local-lab
+          docker build -t aks-evidence:dev .
+          kind load docker-image aks-evidence:dev --name collector-lab
+          kubectl create namespace kagent
+          kubectl -n kagent create configmap aks-evidence --from-file=evidence.json --dry-run=client -o json | jq '.immutable=true' | kubectl create -f -
+          kubectl apply -f k8s/server.yaml
+          kubectl -n kagent rollout status deployment/aks-evidence --timeout=120s
+      - name: Verify live snapshot through MCP
+        run: |
+          set -euo pipefail
+          python3 -m pip install mcp==1.26.0
+          kubectl -n kagent port-forward svc/aks-evidence 8000:8000 >/tmp/mcp-forward.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          for i in {1..20}; do
+            if (echo >/dev/tcp/127.0.0.1/8000) 2>/dev/null; then break; fi
+            sleep 1
+          done
+          python3 tests/mcp_live.py evidence.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:

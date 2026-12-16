@@ -1,0 +1,5 @@
+# Collector to MCP handoff
+
+The synthetic CI cluster now exercises live Kubernetes Pod-list collection, namespace RBAC, snapshot validation, immutable ConfigMap publication and MCP retrieval. The trusted CI orchestrator transfers only the canonical sanitized projection; the collector does not receive write access. Findings and coverage are recomputed, scope is checked, unexpected fields and duplicate identities are rejected, and the snapshot has a 512 KiB bound. The SHA256 is a reproducibility identifier, not an authenticated signature. The MCP client verifies exact findings, coverage and Azure values, including pagination.
+
+The ConfigMap is appropriate only for this disposable synthetic lab. Real evidence may contain sensitive resource names and security posture, and must not be published to public workflow artifacts. Production requires authenticated transport, appropriate private storage, evidence provenance, freshness and retention policies. This change does not add Azure access or real-model inference.
