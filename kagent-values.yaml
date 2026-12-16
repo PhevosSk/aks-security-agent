@@ -1,3 +1,10 @@
 providers:
   openAI:
     model: gpt-6.1-terra
+
+config:
+  runtimeDefaults:
+    builtinTools:
+      disableBash: true
+      disableFileSearch: true
+      disableAskUser: true

@@ -13,6 +13,8 @@ MAX_REPLY = 256 * 1024
 MAX_REQUESTS = 8
 MAX_OUTPUT = 512
 TOOLS = {"get_scope", "get_findings", "get_azure_configuration"}
+# Known native harness tools are removed, never forwarded to the provider.
+SUPPRESSED = {"read_file", "write_file", "edit_file", "list_files", "grep_file", "bash", "ask_user"}
 ALLOWED = {"model", "input", "instructions", "tools", "tool_choice",
            "parallel_tool_calls", "max_output_tokens", "stream", "store"}
 INPUT_TYPES = {"message", "input_text", "output_text", "function_call",
@@ -50,17 +52,23 @@ def validate(body):
                 check(child, depth + 1)
     check(body["input"])
     tools = body.get("tools", [])
-    if not isinstance(tools, list) or len(tools) > len(TOOLS):
+    if not isinstance(tools, list) or len(tools) > 32:
         raise Reject(400, "invalid_tools")
     names = set()
+    forwarded = []
     for tool in tools:
-        if not isinstance(tool, dict) or tool.get("type") != "function" or tool.get("name") not in TOOLS:
+        if not isinstance(tool, dict) or tool.get("type") != "function":
+            raise Reject(403, "tool_denied")
+        if tool.get("name") in SUPPRESSED:
+            continue
+        if tool.get("name") not in TOOLS:
             raise Reject(403, "tool_denied")
         if set(tool) - {"type","name","description","parameters","strict"}:
             raise Reject(400, "unsupported_tool_fields")
         if tool["name"] in names:
             raise Reject(400, "duplicate_tool")
         names.add(tool["name"])
+        forwarded.append(tool)
     choice = body.get("tool_choice", "auto")
     if not isinstance(choice, str) or choice not in ("auto","none","required"):
         raise Reject(400, "unsupported_tool_choice")
@@ -69,6 +77,10 @@ def validate(body):
         raise Reject(400, "invalid_token_limit")
     clean = dict(body, max_output_tokens=min(cap, MAX_OUTPUT),
                  stream=False, store=False, parallel_tool_calls=False)
+    if "tools" in body:
+        clean["tools"] = forwarded
+    if choice == "required" and not forwarded:
+        raise Reject(400, "no_allowed_tools")
     if len(json.dumps(clean, ensure_ascii=False).encode()) > MAX_BODY:
         raise Reject(413, "input_too_large")
     return clean
@@ -102,7 +114,22 @@ def provider(key):
         return json.loads(data)
     return send
 
-def make_handler(token, budget, upstream):
+def check_response(response, allowed):
+    if not isinstance(response, dict):
+        raise Reject(502, "invalid_upstream")
+    output = response.get("output", [])
+    if not isinstance(output, list):
+        raise Reject(502, "invalid_upstream")
+    for item in output:
+        if not isinstance(item, dict):
+            raise Reject(502, "invalid_upstream")
+        if item.get("type") == "function_call" and item.get("name") not in allowed:
+            raise Reject(502, "upstream_tool_denied")
+        if item.get("type") not in {"function_call", "message", "reasoning"}:
+            raise Reject(502, "upstream_output_denied")
+    return response
+
+def make_handler(token, budget, upstream, *, synthetic_diagnostics=False):
     if not token:
         raise ValueError("gateway token required")
     class Handler(BaseHTTPRequestHandler):
@@ -132,11 +159,13 @@ def make_handler(token, budget, upstream):
                     raise Reject(400, "invalid_length")
                 if not 0 < n <= MAX_BODY:
                     raise Reject(413, "input_too_large")
-                body = validate(json.loads(self.rfile.read(n)))
+                raw = json.loads(self.rfile.read(n))
+                if synthetic_diagnostics and isinstance(raw, dict):
+                    tools = raw.get("tools")
+                    print(json.dumps({"synthetic_tool_catalog": [str(t.get("name"))[:100] for t in tools if isinstance(t, dict)] if isinstance(tools, list) else type(tools).__name__, "fields": sorted(raw)}), flush=True)
+                body = validate(raw)
                 call = budget.reserve()  # failed upstream attempts still consume quota
-                response = upstream(body)
-                if not isinstance(response, dict):
-                    raise Reject(502, "invalid_upstream")
+                response = check_response(upstream(body), {t["name"] for t in body.get("tools", [])})
                 usage = response.get("usage") or {}
                 print(json.dumps({"request": call, "input_tokens": usage.get("input_tokens"),
                                   "output_tokens": usage.get("output_tokens")}), flush=True)

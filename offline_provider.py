@@ -39,4 +39,4 @@ def response(body):
 
 if __name__ == "__main__":
     ThreadingHTTPServer(("0.0.0.0",8080),
-        make_handler("offline-only-token",Budget(),response)).serve_forever()
+        make_handler("offline-only-token",Budget(),response,synthetic_diagnostics=True)).serve_forever()
