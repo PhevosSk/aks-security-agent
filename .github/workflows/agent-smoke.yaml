@@ -58,6 +58,19 @@ jobs:
           b=$(kagent agent session create --agent aks-verifier -o json | jq -er '.session.id')
           test -n "$a" && test -n "$b" && test "$a" != "$b"
           echo "Two independent session IDs created; no model invocation performed."
+      - name: Exercise offline gateway and MCP tool loop
+        run: bash scripts/offline-loop.sh
+      - name: Collect offline evidence
+        if: always()
+        run: |
+          mkdir -p offline-results
+          kubectl -n kagent logs deploy/offline-model >offline-results/provider.log 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-tool-loop
+          path: offline-results
+          retention-days: 7
       - name: Capture keyless runtime diagnostics
         if: always()
         run: |

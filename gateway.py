@@ -142,6 +142,7 @@ def make_handler(token, budget, upstream):
                                   "output_tokens": usage.get("output_tokens")}), flush=True)
                 self.respond(200, response)
             except Reject as e:
+                print(json.dumps({"rejected": e.code}), flush=True)
                 self.respond(e.status, {"error":{"code":e.code}})
             except (ValueError, TypeError, RecursionError):
                 self.respond(400, {"error":{"code":"invalid_request"}})
