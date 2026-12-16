@@ -18,7 +18,7 @@ for line in Path(sys.argv[1]).read_text().splitlines():
     try: row=json.loads(line)
     except ValueError: continue
     if isinstance(row,dict):
-        out.append({k:v for k,v in row.items() if k in {"reserved_request","request","input_tokens","output_tokens","returned_tools","tool_result_count","rejected"}})
+        out.append({k:v for k,v in row.items() if k in {"reserved_request","request","input_tokens","output_tokens","returned_tools","tool_result_count","rejected","startup_error","errno","gateway_ready"}})
 Path(sys.argv[2]).write_text(json.dumps(out,indent=2))
 PY
   fi
@@ -26,20 +26,29 @@ PY
   rm -rf "$dir"
 }
 trap cleanup EXIT
-bridge=$(docker network inspect kind --format '{{(index .IPAM.Config 0).Gateway}}')
+bridge=$(docker network inspect kind | python -c 'import json,sys,ipaddress; config=json.load(sys.stdin)[0]["IPAM"]["Config"]; print(next(str(a) for c in config if c.get("Gateway") for a in [ipaddress.ip_address(c["Gateway"])] if a.version==4 and a.is_private and not a.is_loopback))')
+test -n "$bridge"
 python -c 'import secrets; print(secrets.token_hex(32), end="")' >"$dir/token"
 # GitHub masking is additional defense; never print the real provider key.
 echo "::add-mask::$(cat "$dir/token")"
-PYTHONPATH="$PWD" python scripts/runner-gateway.py --bind "$bridge" --mode "$mode" --token-file "$dir/token" >"$dir/gateway.log" 2>&1 &
+PYTHONPATH="$PWD" python scripts/runner-gateway.py --bind "$bridge" --mode "$mode" --token-file "$dir/token" --ready-file "$dir/ready" >"$dir/gateway.log" 2>&1 &
 pid=$!
 unset OPENAI_API_KEY
 for i in {1..20}; do
-  kill -0 "$pid"
-  if (echo >/dev/tcp/"$bridge"/8080) 2>/dev/null; then break; fi
+  if ! kill -0 "$pid" 2>/dev/null; then
+    echo "Gateway exited before readiness; inspect sanitized usage artifact"
+    exit 1
+  fi
+  if [[ -s "$dir/ready" ]]; then break; fi
   sleep 1
 done
+test -s "$dir/ready" || { echo "Gateway readiness timeout"; exit 1; }
+port=$(cat "$dir/ready")
+[[ "$port" =~ ^[0-9]+$ ]] && (( port > 0 && port <= 65535 ))
+(echo >/dev/tcp/"$bridge"/"$port") 2>/dev/null
+echo "Gateway listening on allocated private bridge port"
 kubectl -n kagent create secret generic runner-model-token --from-file=token="$dir/token"
-sed "s/RUNNER_BRIDGE_IP/$bridge/g" k8s/runner-model.yaml | kubectl apply -f -
+sed -e "s/RUNNER_BRIDGE_IP/$bridge/g" -e "s/RUNNER_BRIDGE_PORT/$port/g" k8s/runner-model.yaml | kubectl apply -f -
 sed -e "s/aks-audit/$mode-runner-audit/g" -e "s/aks-verifier/$mode-runner-verifier/g" \
     -e 's/default-model-config/runner-model/g' k8s/agents.yaml | kubectl apply -f -
 kubectl -n kagent wait "agent/$mode-runner-audit" "agent/$mode-runner-verifier" --for=condition=Ready --timeout=300s

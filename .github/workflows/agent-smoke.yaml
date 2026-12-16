@@ -37,6 +37,12 @@ jobs:
           kagent version
       - name: Create runtime cluster
         run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if timeout 90s docker pull kindest/node:v1.37.0; then break; fi
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep "$((attempt * 5))"
+          done
           kind create cluster --name agent-lab --image kindest/node:v1.37.0 --wait 120s
           kubectl api-resources --api-group=certificates.k8s.io
       - name: Install kagent and Agent Substrate without real credentials

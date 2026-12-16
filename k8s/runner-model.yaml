@@ -10,5 +10,5 @@ spec:
   apiKeySecret: runner-model-token
   apiKeySecretKey: token
   openAI:
-    baseUrl: http://RUNNER_BRIDGE_IP:8080/v1
+    baseUrl: http://RUNNER_BRIDGE_IP:RUNNER_BRIDGE_PORT/v1
     apiFormat: responses
