@@ -1,0 +1,65 @@
+name: Namespace-scoped live evidence collector
+on:
+  pull_request:
+    paths:
+      - 'collector.py'
+      - 'audit.py'
+      - 'tests/test_collector.py'
+      - 'Dockerfile.collector'
+      - 'k8s/collector*.yaml'
+      - '.github/workflows/collector-ci.yaml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s tests -p test_collector.py -v
+      - uses: helm/kind-action@v1.12.0
+        with:
+          cluster_name: collector-lab
+      - name: Deploy fixtures and collector
+        run: |
+          set -euo pipefail
+          kubectl create namespace security-lab
+          kubectl apply -f k8s/collector-fixtures.yaml
+          docker build -f Dockerfile.collector -t evidence-collector:dev .
+          kind load docker-image evidence-collector:dev --name collector-lab
+          kubectl apply -f k8s/collector.yaml
+          kubectl -n security-lab wait job/evidence-collector --for=condition=Complete --timeout=150s
+          kubectl -n security-lab logs job/evidence-collector >live-evidence.json
+      - name: Assert scope, evidence and denied privileges
+        run: |
+          set -euo pipefail
+          sa=system:serviceaccount:security-lab:evidence-collector
+          test "$(kubectl auth can-i list pods -n security-lab --as="$sa")" = yes
+          test "$(kubectl auth can-i list pods -n kube-system --as="$sa")" = no
+          test "$(kubectl auth can-i get secrets -n security-lab --as="$sa")" = no
+          test "$(kubectl auth can-i list secrets -n security-lab --as="$sa")" = no
+          test "$(kubectl auth can-i create pods -n security-lab --as="$sa")" = no
+          test "$(kubectl auth can-i patch pods -n security-lab --as="$sa")" = no
+          test "$(kubectl auth can-i delete pods -n security-lab --as="$sa")" = no
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          raw = Path("live-evidence.json").read_text()
+          data = json.loads(raw)
+          ids = {x["id"] for x in data["findings"]}
+          assert {"K05:fixture-missing-resources/app","K06:fixture-missing-resources/app"} <= ids, ids
+          assert not any("fixture-secure" in x for x in ids), ids
+          assert data["scope"]["namespace"] == "security-lab"
+          assert all(v is None for v in data["azure"].values())
+          assert "synthetic annotation" not in raw
+          print("Actual API evidence and fixture findings verified")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: synthetic-live-evidence
+          path: live-evidence.json
+          retention-days: 7

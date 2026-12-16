@@ -1,0 +1,7 @@
+# Live collector foundation
+
+A separate namespace-scoped Job uses its own ServiceAccount and TLS-verified in-cluster API connection to list Pods. It does not expose a credential to an agent, query secrets, read logs or modify resources. It projects only allowlisted security booleans and resource names; raw Pod objects are not persisted. The CI job checks actual API evidence from two harmless Pods, one missing CPU/memory constraints and one configured with them.
+
+The service account can list complete Pod specifications (which may contain inline sensitive values); Kubernetes RBAC does not support field-level filtering. This makes the collector itself a trust boundary. Do not publish production evidence or run on sensitive namespaces without approval. Use the existing MCP service for sanitized snapshots after an authorized transfer.
+
+The first version covers running Pod specs, including init containers, not workload templates or ephemeral containers. Explicit Windows Pods are excluded, but coverage reporting for excluded resources and defaulted OS is not complete. Missing runAsNonRoot means the policy is not asserted, not proof of root execution. Resource checks are presence heuristics rather than full Kubernetes quantity validation. ARM projection accepts trusted offline JSON and maps absent properties to unknown; live ARM access, Workload Identity, network collection and evidence transfer remain pending. The lab tests RBAC authorization, not network-policy enforcement.
