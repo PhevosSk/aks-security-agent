@@ -1,0 +1,32 @@
+name: Ephemeral Kubernetes smoke test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  kind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: helm/kind-action@v1.12.0
+        with:
+          cluster_name: agent-lab
+      - name: Validate cluster
+        run: |
+          kubectl wait --for=condition=Ready nodes --all --timeout=120s
+          kubectl get nodes -o wide
+          kubectl get pods -A
+          kubectl create namespace security-lab
+          kubectl auth can-i create deployments -n security-lab
+      - name: Collect logs
+        if: always()
+        run: kind export logs ./cluster-logs --name agent-lab
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cluster-logs
+          path: ./cluster-logs
+          retention-days: 7
