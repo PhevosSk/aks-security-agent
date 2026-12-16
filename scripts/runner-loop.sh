@@ -41,6 +41,7 @@ Path(sys.argv[2]).write_text(json.dumps(out,indent=2))
 PY
   fi
   kubectl -n kagent delete secret "$model-token" --ignore-not-found >/dev/null 2>&1 || true
+  kubectl -n kagent delete pod "$model-probe" --ignore-not-found --wait=false >/dev/null 2>&1 || true
   kubectl -n kagent delete service "$model" --ignore-not-found >/dev/null 2>&1 || true
   kubectl -n kagent delete endpointslice "$model" --ignore-not-found >/dev/null 2>&1 || true
   rm -rf "$dir"
@@ -70,16 +71,19 @@ port=$(cat "$dir/ready")
 echo "Gateway listening on allocated private bridge port"
 # Stable cluster Service DNS, with an explicit external EndpointSlice.
 sed -e "s/RUNNER_MODEL_NAME/$model/g" -e "s/RUNNER_BRIDGE_IP/$bridge/g" -e "s/RUNNER_BRIDGE_PORT/$port/g" k8s/runner-service.yaml | kubectl apply -f -
-# Prove the route from an existing Pod without spending tokens or exposing credentials.
-# This is a connectivity check, not a proof of sandbox egress policy.
+# Use a dedicated short-lived probe, not the deny-egress evidence service.
+# This is connectivity validation, not a proof of sandbox egress policy.
+kubectl -n kagent run "$model-probe" --image=aks-evidence:dev --image-pull-policy=Never --restart=Never --overrides='{"spec":{"automountServiceAccountToken":false,"securityContext":{"runAsNonRoot":true,"runAsUser":65532,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"probe","image":"aks-evidence:dev","imagePullPolicy":"Never","command":["python","-c","import time; time.sleep(120)"],"securityContext":{"allowPrivilegeEscalation":false,"readOnlyRootFilesystem":true,"capabilities":{"drop":["ALL"]}}}]}}'
+kubectl -n kagent wait "pod/$model-probe" --for=condition=Ready --timeout=60s
 for attempt in {1..15}; do
-  if kubectl -n kagent exec deploy/aks-evidence -- python -c "import urllib.request,json; assert json.load(urllib.request.urlopen('http://$model.kagent.svc.cluster.local:8080/healthz',timeout=3)) == {'status':'ready'}"; then
+  if kubectl -n kagent exec "$model-probe" -- python -c "import urllib.request,json; assert json.load(urllib.request.urlopen('http://$model.kagent.svc.cluster.local:8080/healthz',timeout=3)) == {'status':'ready'}"; then
     echo "Gateway Service reachable from Kubernetes"
     break
   fi
   if [[ "$attempt" == 15 ]]; then echo "Gateway Service not reachable from Kubernetes"; exit 1; fi
   sleep 2
 done
+kubectl -n kagent delete pod "$model-probe" --wait=false
 kubectl -n kagent create secret generic "$model-token" --from-file=token="$dir/token"
 sed "s/RUNNER_MODEL_NAME/$model/g" k8s/runner-model.yaml | kubectl apply -f -
 kubectl -n kagent wait "modelconfig/$model" --for=condition=Accepted --timeout=90s
