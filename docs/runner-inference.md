@@ -6,3 +6,6 @@ Important limitations: private bridge HTTP is not TLS and this is not a producti
 
 ## First runner-host failure
 The first PR run reached agent readiness but the gateway process exited before readiness. The previous diagnostic export did not preserve the exception category. Allocate a dynamic port, explicitly choose the private IPv4 bridge address, signal readiness atomically, and export only exception class/errno. Root cause of the original exit remains unconfirmed. A separate CI run failed on a registry TCP timeout, so node-image pulls have bounded retries. No paid invocation occurred.
+
+## Second failure: agent reconciliation
+Run 49925523810 established runner gateway readiness, then both agents timed out waiting for Ready. The logs do not establish the underlying controller reason. The correction exposes the runner via a selectorless Service and explicit EndpointSlice, verifies /healthz from a Kubernetes Pod without consuming quota, checks ModelConfig acceptance and resolved references before agent readiness, uses separate model/credential names per mode, and preserves offline reconciliation condition messages and bounded controller diagnostics. Paid diagnostics retain only condition types/status/reasons and usage. No paid invocation occurred in the failed run. The Service path and reconciliation fix require CI validation.

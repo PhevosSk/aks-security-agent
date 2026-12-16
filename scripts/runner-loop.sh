@@ -5,7 +5,25 @@ case "$mode" in offline|paid) ;; *) exit 2 ;; esac
 umask 077
 dir=$(mktemp -d)
 pid=""
+model="$mode-runner-model"
 cleanup() {
+  rc=$?
+  trap - EXIT
+  set +e
+  mkdir -p runner-results
+  if [[ "$rc" != 0 ]]; then
+    # Full condition messages only in the credential-free synthetic run.
+    for resource in modelconfig agenttemplate agent; do
+      kubectl -n kagent get "$resource" -o json | jq --arg mode "$mode" '[.items[] | select(.metadata.name | startswith($mode+"-runner-")) | {name:.metadata.name,conditions:[.status.conditions[]? | {type,status,reason} + (if $mode=="offline" then {message} else {} end)]}]' >"runner-results/$mode-$resource-conditions.json" 2>/dev/null || true
+    done
+    if [[ "$mode" == offline ]]; then
+      kubectl -n kagent get events --sort-by=.metadata.creationTimestamp >runner-results/offline-events.txt 2>&1 || true
+      kubectl -n kagent get pods -o wide >runner-results/offline-pods.txt 2>&1 || true
+      for d in $(kubectl -n kagent get deploy -o name | grep -E "controller|gateway"); do
+        kubectl -n kagent logs "$d" --all-containers=true --tail=100 >"runner-results/offline-$(basename "$d").log" 2>&1 || true
+      done
+    fi
+  fi
   if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi
   mkdir -p runner-results
   if [[ -f "$dir/gateway.log" ]]; then
@@ -22,8 +40,11 @@ for line in Path(sys.argv[1]).read_text().splitlines():
 Path(sys.argv[2]).write_text(json.dumps(out,indent=2))
 PY
   fi
-  kubectl -n kagent delete secret runner-model-token --ignore-not-found >/dev/null 2>&1 || true
+  kubectl -n kagent delete secret "$model-token" --ignore-not-found >/dev/null 2>&1 || true
+  kubectl -n kagent delete service "$model" --ignore-not-found >/dev/null 2>&1 || true
+  kubectl -n kagent delete endpointslice "$model" --ignore-not-found >/dev/null 2>&1 || true
   rm -rf "$dir"
+  exit "$rc"
 }
 trap cleanup EXIT
 bridge=$(docker network inspect kind | python -c 'import json,sys,ipaddress; config=json.load(sys.stdin)[0]["IPAM"]["Config"]; print(next(str(a) for c in config if c.get("Gateway") for a in [ipaddress.ip_address(c["Gateway"])] if a.version==4 and a.is_private and not a.is_loopback))')
@@ -47,15 +68,33 @@ port=$(cat "$dir/ready")
 [[ "$port" =~ ^[0-9]+$ ]] && (( port > 0 && port <= 65535 ))
 (echo >/dev/tcp/"$bridge"/"$port") 2>/dev/null
 echo "Gateway listening on allocated private bridge port"
-kubectl -n kagent create secret generic runner-model-token --from-file=token="$dir/token"
-sed -e "s/RUNNER_BRIDGE_IP/$bridge/g" -e "s/RUNNER_BRIDGE_PORT/$port/g" k8s/runner-model.yaml | kubectl apply -f -
+# Stable cluster Service DNS, with an explicit external EndpointSlice.
+sed -e "s/RUNNER_MODEL_NAME/$model/g" -e "s/RUNNER_BRIDGE_IP/$bridge/g" -e "s/RUNNER_BRIDGE_PORT/$port/g" k8s/runner-service.yaml | kubectl apply -f -
+# Prove the route from an existing Pod without spending tokens or exposing credentials.
+# This is a connectivity check, not a proof of sandbox egress policy.
+for attempt in {1..15}; do
+  if kubectl -n kagent exec deploy/aks-evidence -- python -c "import urllib.request,json; assert json.load(urllib.request.urlopen('http://$model.kagent.svc.cluster.local:8080/healthz',timeout=3)) == {'status':'ready'}"; then
+    echo "Gateway Service reachable from Kubernetes"
+    break
+  fi
+  if [[ "$attempt" == 15 ]]; then echo "Gateway Service not reachable from Kubernetes"; exit 1; fi
+  sleep 2
+done
+kubectl -n kagent create secret generic "$model-token" --from-file=token="$dir/token"
+sed "s/RUNNER_MODEL_NAME/$model/g" k8s/runner-model.yaml | kubectl apply -f -
+kubectl -n kagent wait "modelconfig/$model" --for=condition=Accepted --timeout=90s
+kubectl -n kagent wait "modelconfig/$model" --for=condition=ResolvedRefs --timeout=90s
 sed -e "s/aks-audit/$mode-runner-audit/g" -e "s/aks-verifier/$mode-runner-verifier/g" \
-    -e 's/default-model-config/runner-model/g' k8s/agents.yaml | kubectl apply -f -
+    -e "s/default-model-config/$model/g" k8s/agents.yaml | kubectl apply -f -
 kubectl -n kagent wait "agent/$mode-runner-audit" "agent/$mode-runner-verifier" --for=condition=Ready --timeout=300s
 mkdir -p runner-results
 for agent in "$mode-runner-audit" "$mode-runner-verifier"; do
   session=$(kagent agent session create --agent "$agent" -o json | jq -er '.session.id')
-  timeout 180s kagent agent invoke --session "$session" --task 'Call get_findings. Return only a JSON object with finding_ids containing every observed finding ID. No prose or remediation for this protocol benchmark.' >"$dir/$agent.txt" 2>&1
+  if ! timeout 180s kagent agent invoke --session "$session" --task 'Call get_findings. Return only a JSON object with finding_ids containing every observed finding ID. No prose or remediation for this protocol benchmark.' >"$dir/$agent.txt" 2>&1; then
+    if [[ "$mode" == offline ]]; then cp "$dir/$agent.txt" "runner-results/$agent-error.txt"; fi
+    echo "Agent invocation failed: $agent"
+    exit 1
+  fi
   python scripts/extract-report.py "$dir/$agent.txt" "runner-results/$agent.json"
   python evaluate.py evidence.json "runner-results/$agent.json" | tee "runner-results/$agent-score.json"
 done

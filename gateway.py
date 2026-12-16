@@ -157,6 +157,11 @@ def make_handler(token, budget, upstream, *, synthetic_diagnostics=False):
             self.send_header("Cache-Control","no-store")
             self.end_headers()
             self.wfile.write(data)
+        def do_GET(self):
+            if self.path == "/healthz":
+                self.respond(200, {"status":"ready"})
+            else:
+                self.respond(404, {"error":{"code":"route_denied"}})
         def do_POST(self):
             self.connection.settimeout(10)
             try:

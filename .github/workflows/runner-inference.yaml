@@ -5,6 +5,7 @@ on:
       - '.github/workflows/runner-inference.yaml'
       - 'scripts/runner-*'
       - 'k8s/runner-model.yaml'
+      - 'k8s/runner-service.yaml'
       - 'gateway.py'
       - 'offline_provider.py'
       - 'k8s/agents.yaml'

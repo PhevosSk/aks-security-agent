@@ -80,6 +80,19 @@ class GatewayTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join()
+    def test_health_does_not_consume_quota(self):
+        budget = Budget(1)
+        server = ThreadingHTTPServer(("127.0.0.1",0),make_handler("test-token",budget,lambda _: self.fail("unexpected provider call")))
+        thread = threading.Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/healthz",timeout=5) as res:
+                self.assertEqual(json.load(res),{"status":"ready"})
+            self.assertEqual(budget.used,0)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
     def test_failed_calls_count(self):
         budget = Budget(1)
         budget.reserve()
