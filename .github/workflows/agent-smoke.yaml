@@ -37,6 +37,12 @@ jobs:
           kagent version
       - name: Create runtime cluster
         run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if timeout 90s docker pull kindest/node:v1.37.0; then break; fi
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep "$((attempt * 5))"
+          done
           kind create cluster --name agent-lab --image kindest/node:v1.37.0 --wait 120s
           kubectl api-resources --api-group=certificates.k8s.io
       - name: Install kagent and Agent Substrate without real credentials
@@ -67,12 +73,6 @@ jobs:
         run: |
           mkdir -p offline-results
           kubectl -n kagent logs deploy/offline-model >offline-results/provider.log 2>&1 || true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: offline-tool-loop
-          path: offline-results
-          retention-days: 7
       - name: Capture keyless runtime diagnostics
         if: always()
         run: |
@@ -80,13 +80,7 @@ jobs:
           kubectl get pods -A -o wide >cluster-logs/pods.txt 2>&1 || true
           kubectl get events -A --sort-by=.metadata.creationTimestamp >cluster-logs/events.txt 2>&1 || true
           kubectl -n kagent get agents -o yaml >cluster-logs/agents.yaml 2>&1 || true
-          kind export logs cluster-logs/kind --name agent-lab || true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: keyless-runtime-diagnostics
-          path: cluster-logs
-          retention-days: 7
+          kubectl get pods -A -o wide || true
       - name: Delete cluster
         if: always()
         run: kind delete cluster --name agent-lab

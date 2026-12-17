@@ -123,8 +123,22 @@ def check_response(response, allowed):
     for item in output:
         if not isinstance(item, dict):
             raise Reject(502, "invalid_upstream")
-        if item.get("type") == "function_call" and item.get("name") not in allowed:
-            raise Reject(502, "upstream_tool_denied")
+        if item.get("type") == "function_call":
+            name = item.get("name")
+            if name not in allowed:
+                raise Reject(502, "upstream_tool_denied")
+            try:
+                args = json.loads(item.get("arguments", "{}"))
+            except (TypeError, ValueError):
+                raise Reject(502, "upstream_tool_arguments_denied")
+            if not isinstance(args, dict):
+                raise Reject(502, "upstream_tool_arguments_denied")
+            if name == "get_findings":
+                offset = args.get("offset", 0)
+                if set(args) - {"offset"} or type(offset) is not int or not 0 <= offset <= 1000:
+                    raise Reject(502, "upstream_tool_arguments_denied")
+            elif args:
+                raise Reject(502, "upstream_tool_arguments_denied")
         if item.get("type") not in {"function_call", "message", "reasoning"}:
             raise Reject(502, "upstream_output_denied")
     return response
@@ -143,6 +157,11 @@ def make_handler(token, budget, upstream, *, synthetic_diagnostics=False):
             self.send_header("Cache-Control","no-store")
             self.end_headers()
             self.wfile.write(data)
+        def do_GET(self):
+            if self.path == "/healthz":
+                self.respond(200, {"status":"ready"})
+            else:
+                self.respond(404, {"error":{"code":"route_denied"}})
         def do_POST(self):
             self.connection.settimeout(10)
             try:
@@ -165,10 +184,13 @@ def make_handler(token, budget, upstream, *, synthetic_diagnostics=False):
                     print(json.dumps({"synthetic_tool_catalog": [str(t.get("name"))[:100] for t in tools if isinstance(t, dict)] if isinstance(tools, list) else type(tools).__name__, "fields": sorted(raw)}), flush=True)
                 body = validate(raw)
                 call = budget.reserve()  # failed upstream attempts still consume quota
+                print(json.dumps({"reserved_request": call}), flush=True)
                 response = check_response(upstream(body), {t["name"] for t in body.get("tools", [])})
                 usage = response.get("usage") or {}
                 print(json.dumps({"request": call, "input_tokens": usage.get("input_tokens"),
-                                  "output_tokens": usage.get("output_tokens")}), flush=True)
+                                  "output_tokens": usage.get("output_tokens"),
+                                  "returned_tools": [x["name"] for x in response.get("output", []) if x.get("type") == "function_call"],
+                                  "tool_result_count": sum(isinstance(x, dict) and x.get("type") == "function_call_output" for x in body["input"]) if isinstance(body["input"], list) else 0}), flush=True)
                 self.respond(200, response)
             except Reject as e:
                 print(json.dumps({"rejected": e.code}), flush=True)

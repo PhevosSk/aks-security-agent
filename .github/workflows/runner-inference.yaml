@@ -1,0 +1,83 @@
+name: Runner-host gateway integration (offline only)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/runner-inference.yaml'
+      - 'scripts/runner-*'
+      - 'k8s/runner-model.yaml'
+      - 'k8s/runner-service.yaml'
+      - 'gateway.py'
+      - 'offline_provider.py'
+      - 'k8s/agents.yaml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/runner-inference.yaml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: bounded-inference-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  runner-gateway:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install checksum-verified versioned tools
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          base=https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0
+          curl -fsSL --retry 2 -O "$base/kind-linux-amd64"
+          curl -fsSL --retry 2 -O "$base/kind-linux-amd64.sha256sum"
+          printf '%s  %s\n' "$(awk 'NR==1 {print $1}' kind-linux-amd64.sha256sum)" kind-linux-amd64 | sha256sum -c -
+          sudo install -m 0755 kind-linux-amd64 /usr/local/bin/kind
+          base=https://github.com/kagent-dev/kagent/releases/download/v1.0.2
+          curl -fsSL --retry 2 -O "$base/kagent-linux-amd64"
+          curl -fsSL --retry 2 -O "$base/kagent-linux-amd64.sha256"
+          printf '%s  %s\n' "$(awk 'NR==1 {print $1}' kagent-linux-amd64.sha256)" kagent-linux-amd64 | sha256sum -c -
+          sudo install -m 0755 kagent-linux-amd64 /usr/local/bin/kagent
+          kind version
+          kagent version
+      - name: Create runtime cluster
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if timeout 90s docker pull kindest/node:v1.37.0; then break; fi
+            if [[ "$attempt" == 3 ]]; then exit 1; fi
+            sleep "$((attempt * 5))"
+          done
+          kind create cluster --name agent-lab --image kindest/node:v1.37.0 --wait 120s
+          kubectl api-resources --api-group=certificates.k8s.io
+      - name: Install kagent and Agent Substrate without real credentials
+        env:
+          OPENAI_API_KEY: synthetic-ci-not-a-real-key
+        run: kagent --config kagent-config.yaml install
+      - name: Deploy evidence and compile agent revisions
+        run: |
+          set -euo pipefail
+          bash scripts/deploy-evidence.sh agent-lab
+          kubectl apply --dry-run=server -f k8s/agents.yaml
+          kubectl apply -f k8s/agents.yaml
+          kubectl -n kagent wait agent/aks-audit agent/aks-verifier --for=condition=Ready --timeout=300s
+          kubectl -n kagent get agents,agenttemplates,harnesses
+      - name: Verify host gateway offline first
+        run: bash scripts/runner-loop.sh offline
+      # Paid execution is intentionally not exposed in CI until cumulative
+      # billing and pre-call reservation are independently verified.
+      - name: Report bounded offline diagnostics
+        if: always()
+        run: |
+          for f in runner-results/offline-usage.json runner-results/offline-*-conditions.json; do
+            if [ -f "$f" ]; then
+              echo "Diagnostic: $(basename "$f")"
+              jq 'walk(if type == "object" then del(.message) else . end)' "$f" || true
+            fi
+          done
+      - name: Delete lab
+        if: always()
+        run: kind delete cluster --name agent-lab

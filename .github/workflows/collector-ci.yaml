@@ -84,9 +84,3 @@ jobs:
             sleep 1
           done
           python3 tests/mcp_live.py evidence.json
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: synthetic-live-evidence
-          path: live-evidence.json
-          retention-days: 7

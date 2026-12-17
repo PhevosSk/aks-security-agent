@@ -33,6 +33,13 @@ class GatewayTests(unittest.TestCase):
         from gateway import check_response
         with self.assertRaises(Reject):
             check_response({"output":[{"type":"function_call","name":"read_file"}]}, {"get_findings"})
+    def test_upstream_tool_arguments(self):
+        from gateway import check_response
+        for arguments in ('{"offset":-1}', '{"offset":true}', '{"offset":1001}', '{"other":1}', '[]'):
+            with self.assertRaises(Reject):
+                check_response({"output":[{"type":"function_call","name":"get_findings","arguments":arguments}]}, {"get_findings"})
+        good = {"output":[{"type":"function_call","name":"get_findings","arguments":'{"offset":0}'}]}
+        self.assertEqual(check_response(good, {"get_findings"}), good)
     def test_concurrent_budget(self):
         budget = Budget(4)
         def reserve(_):
@@ -69,6 +76,19 @@ class GatewayTests(unittest.TestCase):
             self.assertEqual(request(),200)
             self.assertEqual(request(),429)
             self.assertEqual(len(seen),1)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
+    def test_health_does_not_consume_quota(self):
+        budget = Budget(1)
+        server = ThreadingHTTPServer(("127.0.0.1",0),make_handler("test-token",budget,lambda _: self.fail("unexpected provider call")))
+        thread = threading.Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/healthz",timeout=5) as res:
+                self.assertEqual(json.load(res),{"status":"ready"})
+            self.assertEqual(budget.used,0)
         finally:
             server.shutdown()
             server.server_close()
