@@ -11,7 +11,7 @@ from offline_provider import response
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--bind", required=True)
-    p.add_argument("--mode", choices=["offline","paid"], required=True)
+    p.add_argument("--mode", choices=["offline"], required=True)
     p.add_argument("--token-file", required=True)
     p.add_argument("--ready-file", required=True)
     a = p.parse_args()
@@ -21,7 +21,7 @@ def main():
     token = Path(a.token_file).read_text().strip()
     if len(token) < 32:
         raise ValueError("gateway token too short")
-    upstream = response if a.mode == "offline" else provider(os.environ.pop("OPENAI_API_KEY"))
+    upstream = response
     # Request a free port from the OS instead of assuming port 8080 is available.
     with ThreadingHTTPServer((str(address),0),make_handler(token,Budget(8),upstream)) as server:
         port = server.server_port

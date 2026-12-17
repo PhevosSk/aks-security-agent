@@ -1,4 +1,4 @@
-name: Runner-host gateway and bounded inference
+name: Runner-host gateway integration (offline only)
 on:
   pull_request:
     paths:
@@ -67,19 +67,17 @@ jobs:
           kubectl -n kagent get agents,agenttemplates,harnesses
       - name: Verify host gateway offline first
         run: bash scripts/runner-loop.sh offline
-      - name: Paid synthetic benchmark on trusted main
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        env:
-          OPENAI_API_KEY: ${{ secrets.aks_security_agent }}
-        run: bash scripts/runner-loop.sh paid
-      - name: Upload scored synthetic findings and usage only
+      # Paid execution is intentionally not exposed in CI until cumulative
+      # billing and pre-call reservation are independently verified.
+      - name: Report bounded offline diagnostics
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: runner-inference-results
-          path: runner-results/
-          retention-days: 7
-          if-no-files-found: ignore
+        run: |
+          for f in runner-results/offline-usage.json runner-results/offline-*-conditions.json; do
+            if [ -f "$f" ]; then
+              echo "Diagnostic: $(basename "$f")"
+              jq 'walk(if type == "object" then del(.message) else . end)' "$f" || true
+            fi
+          done
       - name: Delete lab
         if: always()
         run: kind delete cluster --name agent-lab

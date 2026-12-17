@@ -1,52 +1,11 @@
-name: OpenAI bounded connectivity check
+name: OpenAI preflight disabled pending budget verification
 on:
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/openai-preflight.yaml'
   workflow_dispatch:
 permissions: {}
-concurrency:
-  group: openai-preflight
-  cancel-in-progress: false
 jobs:
-  preflight:
-    if: github.ref == 'refs/heads/main'
+  budget-guard:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 2
     steps:
-      - name: Send exactly one small synthetic request
-        env:
-          OPENAI_API_KEY: ${{ secrets.aks_security_agent }}
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import json, os, sys, urllib.request, urllib.error
-          key = os.environ.get("OPENAI_API_KEY")
-          if not key:
-              sys.exit("OpenAI secret not configured")
-          body = {"model": "gpt-6.1-terra", "input": "Reply with OK.",
-                  "max_output_tokens": 128, "store": False}
-          class NoRedirect(urllib.request.HTTPRedirectHandler):
-              def redirect_request(self, *args, **kwargs):
-                  return None
-          opener = urllib.request.build_opener(NoRedirect())
-          req = urllib.request.Request("https://api.openai.com/v1/responses",
-                  data=json.dumps(body).encode(), method="POST",
-                  headers={"Authorization": "Bearer " + key,
-                           "Content-Type": "application/json"})
-          try:
-              with opener.open(req, timeout=60) as response:
-                  result = json.load(response)
-          except urllib.error.HTTPError as e:
-              sys.exit("OpenAI HTTP status: " + str(e.code))
-          except (urllib.error.URLError, TimeoutError):
-              sys.exit("OpenAI connection failed")
-          usage = result.get("usage") or {}
-          print("model:", result.get("model"))
-          print("status:", result.get("status"))
-          print("input_tokens:", usage.get("input_tokens"))
-          print("output_tokens:", usage.get("output_tokens"))
-          if result.get("status") != "completed":
-              sys.exit("Response not completed")
-          PY
+      - name: Do not invoke provider
+        run: echo "Paid requests are disabled pending cumulative billing verification and a reviewed cost reservation."

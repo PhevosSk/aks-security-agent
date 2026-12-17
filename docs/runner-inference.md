@@ -1,11 +1,21 @@
-# Bounded real-model milestone
+# Runner-host model gateway
 
-The real provider credential is supplied only to a runner-host process in a trusted main-branch step. It is never created as a Kubernetes Secret. The cluster receives a separate random short-lived gateway bearer token. A private kind bridge address, one process, fixed provider destination, eight reserved upstream requests and 512 max output tokens per request bound the lab. Offline and paid runs use the same gateway path, and the paid step is gated on the successful offline step. The workflow triggers on its initial main merge or manual dispatch; PRs do not get provider credentials. No automatic retries. Only synthetic configuration is sent; only scored reports and sanitized usage are retained, not full cluster diagnostics or model transcripts. The gateway process is not restarted within a run; manual reruns start a new budget.
+**Current operating mode: offline only.** PR #6 passed the runner-host gateway integration on run 49928439060. The cluster uses a temporary token, selectorless Service and EndpointSlice. Both agent sessions retrieved all seven synthetic findings, with no false positives or negatives. This is a scripted provider protocol test, not LLM accuracy.
 
-Important limitations: private bridge HTTP is not TLS and this is not a production trust boundary. Cluster workloads can still reach external destinations unless egress is enforced; no real provider key is intentionally available to them, but runner/host compromise would defeat this separation. Upstream images and dependency trees are not all digest pinned. MCP authentication is pending. The 24 KiB byte cap is not exact input tokenization or a hard spending cap. The test measures finding-ID accuracy only, not interpretation, independence or severity accuracy. An offline pass does not guarantee real-model compatibility. Do not use real Azure evidence here.
+## Financial guardrail
 
-## First runner-host failure
-The first PR run reached agent readiness but the gateway process exited before readiness. The previous diagnostic export did not preserve the exception category. Allocate a dynamic port, explicitly choose the private IPv4 bridge address, signal readiness atomically, and export only exception class/errno. Root cause of the original exit remains unconfirmed. A separate CI run failed on a registry TCP timeout, so node-image pulls have bounded retries. No paid invocation occurred.
+No workflow push, PR, dispatch or rerun is authorized to invoke a paid model until cumulative billing and a conservative worst-case reservation are verified. No paid inference step or secret reference exists in this runner workflow. The runner shell and runner gateway reject paid mode. The original OpenAI preflight has been disabled too. Do not re-enable them through an unrelated change.
 
-## Second failure: agent reconciliation
-Run 49925523810 established runner gateway readiness, then both agents timed out waiting for Ready. The logs do not establish the underlying controller reason. The correction exposes the runner via a selectorless Service and explicit EndpointSlice, verifies /healthz from a Kubernetes Pod without consuming quota, checks ModelConfig acceptance and resolved references before agent readiness, uses separate model/credential names per mode, and preserves offline reconciliation condition messages and bounded controller diagnostics. Paid diagnostics retain only condition types/status/reasons and usage. No paid invocation occurred in the failed run. The Service path and reconciliation fix require CI validation.
+Record prior spend and reserve the maximum charge before any future paid execution. Include input, output and reasoning tokens, taxes and exchange rate. Unknown cost or billing status must deny paid execution. Keep the existing maximum of eight upstream attempts and 512 output tokens per attempt, no paid retries. A per-process token/request cap is not a monetary cap.
+
+Use standard public-repository runners. Workflow results are recorded in CI logs; new artifact uploads are disabled while the storage allowance is unverified. Do not provision cloud resources or use paid runners, caches, or services.
+
+## Lab boundaries
+
+Private bridge HTTP is not TLS. Network isolation and MCP authentication remain outstanding. Only synthetic evidence is approved. No Azure access, customer data or new paid services. The paid provider adapter remains available as code for later controlled integration, not as an enabled CI path.
+
+## Test evidence
+
+- Run 49925523810: runner started; agent readiness timed out.
+- Run 49928439060: connectivity, ModelConfig acceptance/references, agent readiness and both offline sessions passed.
+- Re-test against current main including PR #8 live-evidence regression before merge.

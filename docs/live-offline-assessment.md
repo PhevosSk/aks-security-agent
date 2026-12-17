@@ -1,0 +1,3 @@
+# Live evidence agent regression
+
+The keyless runtime workflow now tests two cases: the existing static synthetic fixture and a snapshot collected from actual Pods in the disposable kind cluster. The second case validates expected finding IDs, publishes an immutable ConfigMap, starts a new evidence server, resets the scripted provider, then creates independent audit and verifier sessions. Reports are compared to the validated live snapshot. Both cases are synthetic, use no OpenAI credential, and measure protocol correctness rather than LLM reasoning quality. Results are retained separately in the offline workflow artifact. No production cluster or Azure infrastructure is accessed.

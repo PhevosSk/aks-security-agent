@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 mode="${1:?offline or paid}"
-case "$mode" in offline|paid) ;; *) exit 2 ;; esac
+case "$mode" in
+  offline) ;;
+  paid) echo "Paid inference disabled: cumulative budget not verified" >&2; exit 2 ;;
+  *) exit 2 ;;
+esac
+unset OPENAI_API_KEY
 umask 077
 dir=$(mktemp -d)
 pid=""
