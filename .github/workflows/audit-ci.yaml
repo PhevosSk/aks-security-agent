@@ -16,6 +16,12 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s tests -v
+      - name: Offline Go sandbox planner tests
+        env:
+          GOTOOLCHAIN: local
+          GOPROXY: 'off'
+          GOSUMDB: 'off'
+        run: go test ./cmd/sandboxctl
       - uses: helm/kind-action@v1.12.0
         with:
           cluster_name: agent-lab

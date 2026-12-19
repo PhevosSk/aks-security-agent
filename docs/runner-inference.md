@@ -12,10 +12,10 @@ Use standard public-repository runners. Workflow results are recorded in CI logs
 
 ## Lab boundaries
 
-Private bridge HTTP is not TLS. Network isolation and MCP authentication remain outstanding. Only synthetic evidence is approved. No Azure access, customer data or new paid services. The paid provider adapter remains available as code for later controlled integration, not as an enabled CI path.
+Private bridge HTTP is not TLS. Network isolation and MCP authentication remain outstanding. Only synthetic evidence is approved. No Azure access, customer data or new paid services. The direct gateway entry point and provider factory also fail closed. Reintroducing paid inference requires a separately reviewed monetary reservation mechanism.
 
 ## Test evidence
 
 - Run 49925523810: runner started; agent readiness timed out.
 - Run 49928439060: connectivity, ModelConfig acceptance/references, agent readiness and both offline sessions passed.
-- Re-test against current main including PR #8 live-evidence regression before merge.
+- PR #6 merged on 2026-12-17; all four post-merge push workflows succeeded at commit 62e9b281561db6a6ba05e82fbb0361f2bda12027.

@@ -1,4 +1,9 @@
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from unittest.mock import patch
 import threading
 import unittest
 import urllib.request
@@ -8,6 +13,24 @@ from concurrent.futures import ThreadPoolExecutor
 from gateway import Budget, Reject, validate, make_handler, MODEL, MAX_OUTPUT, MAX_BODY
 
 class GatewayTests(unittest.TestCase):
+    def test_paid_provider_is_disabled_before_network(self):
+        from gateway import provider
+        with patch("urllib.request.build_opener") as opener:
+            with self.assertRaises(Reject) as err:
+                provider("synthetic-not-a-credential")
+            self.assertEqual(err.exception.code, "paid_inference_disabled")
+            opener.assert_not_called()
+
+    def test_direct_gateway_cli_fails_closed_even_with_credentials(self):
+        root = Path(__file__).resolve().parents[1]
+        run = subprocess.run(
+            [sys.executable, str(root / "gateway.py")],
+            env=dict(os.environ, OPENAI_API_KEY="synthetic", GATEWAY_TOKEN="synthetic"),
+            capture_output=True, text=True, timeout=5,
+        )
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("Paid inference disabled", run.stderr)
+
     def base(self):
         return {"model": MODEL, "input": "synthetic assessment"}
     def test_limit_and_storage(self):

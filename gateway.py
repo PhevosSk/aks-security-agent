@@ -1,15 +1,13 @@
-"""Single-process, bounded Responses API gateway. Lab only; not a production proxy."""
+"""Single-process bounded Responses API gateway; offline provider only. Lab use."""
 import hmac
 import json
-import os
 import threading
 import urllib.error
 import urllib.request
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 
 MODEL = "gpt-6.1-terra"
 MAX_BODY = 24 * 1024
-MAX_REPLY = 256 * 1024
 MAX_REQUESTS = 8
 MAX_OUTPUT = 512
 TOOLS = {"get_scope", "get_findings", "get_azure_configuration"}
@@ -97,22 +95,10 @@ class Budget:
             self.used += 1
             return self.used
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
-
 def provider(key):
-    opener = urllib.request.build_opener(NoRedirect())
-    def send(body):
-        request = urllib.request.Request("https://api.openai.com/v1/responses",
-            data=json.dumps(body).encode(), method="POST",
-            headers={"Authorization": "Bearer " + key, "Content-Type":"application/json"})
-        with opener.open(request, timeout=60) as response:
-            data = response.read(MAX_REPLY + 1)
-        if len(data) > MAX_REPLY:
-            raise Reject(502, "upstream_response_too_large")
-        return json.loads(data)
-    return send
+    """Fail closed until cumulative monetary reservation is implemented."""
+    raise Reject(403, "paid_inference_disabled")
+
 
 def check_response(response, allowed):
     if not isinstance(response, dict):
@@ -202,11 +188,4 @@ def make_handler(token, budget, upstream, *, synthetic_diagnostics=False):
     return Handler
 
 if __name__ == "__main__":
-    token = os.environ["GATEWAY_TOKEN"]
-    key = os.environ["OPENAI_API_KEY"]
-    if not key:
-        raise SystemExit("provider credential required")
-    # Bind local by default. Remote use requires transport/auth and network isolation.
-    server = ThreadingHTTPServer(("127.0.0.1", 8080),
-                                 make_handler(token, Budget(), provider(key)))
-    server.serve_forever()
+    raise SystemExit("Paid inference disabled; use the offline runner.")

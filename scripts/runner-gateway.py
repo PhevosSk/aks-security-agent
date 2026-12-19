@@ -2,10 +2,9 @@
 import argparse
 import ipaddress
 import json
-import os
 from pathlib import Path
 from http.server import ThreadingHTTPServer
-from gateway import Budget, make_handler, provider
+from gateway import Budget, make_handler
 from offline_provider import response
 
 def main():
