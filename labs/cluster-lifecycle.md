@@ -2,6 +2,15 @@
 
 Suspend and resume the existing kind cluster without deleting it. Run on the MacBook with Docker running. Confirm the Docker context is your local runtime.
 
+## Synchronize the lab repository
+From the cloned repository, before resuming a session:
+```bash
+git status
+git branch --show-current
+git pull --ff-only origin docs/operation-sentinel
+```
+Proceed with the pull only when on docs/operation-sentinel with a clean working tree. If the branch differs, local changes exist, or fast-forward fails, stop and inspect; do not reset or overwrite work.
+
 ## Inspect nodes
 ```bash
 docker context show
