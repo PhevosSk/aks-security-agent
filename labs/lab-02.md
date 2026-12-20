@@ -35,4 +35,4 @@ Explain the distinction between Agent, ModelConfig, Session and harness. Break t
 ## Flight log
 Record versions, commands, observed results, failures and what you learned. Do not advance until the checkpoint is verified. This lab has not yet been executed on your workstation.
 
-[Next lab](lab-03.md)
+[Next lab — Local intelligence](lab-02.2.md)
