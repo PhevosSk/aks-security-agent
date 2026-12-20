@@ -9,6 +9,7 @@ You are the platform engineer of a European space research organization. Your mi
 | [00](lab-00.md) | Preflight | 15 min |
 | [01](lab-01.md) | Establish the outpost | 45–60 min |
 | [02](lab-02.md) | First agent | 45–60 min |
+| [02.2](lab-02.2.md) | Local intelligence — host inference tested | 30–45 min |
 | [03](lab-03.md) | Containment chamber | 45–60 min |
 | [04](lab-04.md) | Go security tools | 45–60 min |
 | [05](lab-05.md) | MCP communications | 45–60 min |
@@ -23,6 +24,8 @@ flowchart TD
   K --> S[Agent Substrate]
   S --> H[Selected harness]
   H --> G[Model gateway]
+  G --> L[Ollama local inference]
+  G -. future backend .-> V[vLLM]
   H --> M[Read-only MCP]
   M --> R[Synthetic repository]
   H -. traces .-> O[Observability]
