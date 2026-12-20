@@ -2,6 +2,10 @@
 
 You are the platform engineer of a European space research organization. Your mission: deploy a read-only Kubernetes security assessment agent without giving it control of the infrastructure it assesses.
 
+## Operations
+
+[Cluster lifecycle — stop, start and verify recovery](cluster-lifecycle.md)
+
 ## Flight plan
 
 | Lab | Mission | Time (estimate) |
