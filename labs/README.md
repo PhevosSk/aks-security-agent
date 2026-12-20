@@ -1,5 +1,9 @@
 # Operation Sentinel
 
+Operation Sentinel is a hands-on AI platform engineering lab series for building, securing and operating Kubernetes-based AI agents. Using a local kind cluster and local LLM inference, we explore kagent, Agent Substrate, MCP tools, network isolation, observability and harness portability. The end goal is a read-only Kubernetes security assessment agent whose findings can be verified without giving the agent permission to change infrastructure.
+
+The labs prioritize practical engineering over turnkey automation: each mission includes an architecture diagram, commands to run, validation checkpoints and a challenge. The environment is intentionally local and uses synthetic data, so you can experiment without cloud infrastructure or paid model APIs.
+
 You are the platform engineer of a European space research organization. Your mission: deploy a read-only Kubernetes security assessment agent without giving it control of the infrastructure it assesses.
 
 ## Operations
