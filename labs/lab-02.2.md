@@ -38,7 +38,7 @@ ollama stop qwen3:4b
 Keep the server bound to localhost. Do not enable cloud models. Before connecting kind, inspect the container runtime host routing and kagent ModelConfig schema; engineer restricted access without exposing the unauthenticated API to the LAN. Exact integration remains to be validated.
 
 ## Checkpoints
-- [ ] Local inference succeeds.
+- [x] Local inference succeeds (operator-reported).
 - [ ] Model is visible through OpenAI-compatible endpoint.
 - [ ] Memory pressure remains acceptable with kind running.
 - [ ] Restricted cluster-to-host connectivity verified.
@@ -47,3 +47,6 @@ Keep the server bound to localhost. Do not enable cloud models. Before connectin
 
 ## Challenge
 Compare 4B and 8B on identical synthetic tasks; measure latency, memory and tool-call validity. Unload each model before loading the next. No paid inference.
+
+## Flight log — 2026-12-20
+Operator reports successful Ollama installation, model download and local inference test on ARM64 macOS (24 GiB, 10 CPU cores). Exact model tag, runtime version, measured resource usage and API endpoint output have not been supplied. Host inference is complete; cluster integration and remaining checkpoints are pending.
